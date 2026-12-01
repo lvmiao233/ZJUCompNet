@@ -26,6 +26,211 @@ if (ExecutionEnvironment.canUseDOM) {
   html2pdf = require('html2pdf.js');
 }
 
+// ----- PDF 渲染：画布能力探测与分段 -----
+// 浏览器对单张 2D 画布的单边长度有上限（Chromium 为 65535px），超出时画布会静默失效：
+// 不报错、所有绘制操作无效、读回全透明。html2pdf 把整份报告画在一张画布上再切片，
+// 含截图的长报告轻易超限，导出来就是整本白页。所以渲染前先实测能否分配，放不下再按整页分段渲染。
+const MAX_CANVAS_SIDE = 65535;
+const MAX_PAGES_PER_CHUNK = 32;
+// 首选 1.5（约 144 DPI）；设备连单页都放不下时再逐级降低
+const PDF_SCALES = [1.5, 1, 0.75];
+
+// 渲染出来的画布是空白的（分配失败），可以缩小分段/清晰度后重试
+class BlankCanvasError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'BlankCanvasError';
+  }
+}
+
+// 实际分配一张画布并画最后一个像素：失效的画布读回的 alpha 永远是 0
+const canvasUsable = (width, height) => {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    ctx.fillRect(0, height - 1, 1, 1);
+    const usable = ctx.getImageData(0, height - 1, 1, 1).data[3] === 255;
+    canvas.width = 0;
+    canvas.height = 0; // 立即释放
+    return usable;
+  } catch (e) {
+    return false;
+  }
+};
+
+// html2canvas 会先用背景色铺满整张画布，活着的画布底行必然不透明
+const canvasAlive = (canvas) => {
+  try {
+    return canvas.getContext('2d').getImageData(0, canvas.height - 1, 1, 1).data[3] === 255;
+  } catch (e) {
+    return false;
+  }
+};
+
+// 每页高度换算成 CSS px 后未必是整数（scale 1.5 时为 1009.33），求最少几页能落在整数像素上，
+// 这样分段的裁剪起点才不会落进半像素（半像素平移会让整段文字被重采样而发虚）
+const wholePagesUnit = (pageCss) => {
+  const isWhole = (v) => Math.abs(v - Math.round(v)) < 1e-6;
+  for (let q = 1; q <= 24; q++) {
+    if (isWhole(q * pageCss)) return q;
+  }
+  return 24;
+};
+
+// ----- PDF 分页整理 -----
+// html2pdf 按固定高度切片，页边界落在哪里就把什么东西切成两半。这里在 html2canvas 的 onclone 里、
+// 对着克隆文档按真实页边界整理容器：
+//   1. 模板里 page-break-after: always 的元素之后分页（封面）
+//   2. 截图、表格不跨页切开，整体推到下一页
+//   3. 代码块在行边界处拆开续页；页底放不下两行时才整块推到下一页
+//   4. 其他文本块若被页边界切过某一行，整块往下挪不到一行的高度，让这一行落到下一页
+// 截图都是 data URI，克隆出来的 <img> 要重新解码，没解码完高度为 0，此时测量位置会偏小。
+// html2pdf 自带的分页插件在图片解码前就测量，所以关掉它，等图片就绪后在这里统一处理
+const waitForImages = (root) => Promise.all(
+  Array.from(root.querySelectorAll('img')).map((img) =>
+    img.complete ? null : new Promise((resolve) => { img.onload = resolve; img.onerror = resolve; })
+  )
+);
+
+// 文本节点里第 k 个字符所在行的矩形
+const lineRectAt = (textNode, k) => {
+  const range = document.createRange();
+  range.setStart(textNode, k);
+  range.setEnd(textNode, Math.min(k + 1, textNode.length));
+  return range.getBoundingClientRect();
+};
+
+// 二分查找第一行「底边超过 y」的行首偏移量（行的底边随偏移量单调不减）
+const findLineBelow = (textNode, y) => {
+  let lo = 0;
+  let hi = textNode.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineRectAt(textNode, mid).bottom > y) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+};
+
+// 元素直接包含的行内内容（文字、行内标签）在各行的矩形，不含 pre、图片等块级子元素
+const inlineLineRects = (el) => {
+  const rects = [];
+  const range = document.createRange();
+  el.childNodes.forEach((node) => {
+    if (node.nodeType === 3) {
+      if (node.textContent.trim()) {
+        range.selectNodeContents(node);
+        rects.push(...range.getClientRects());
+      }
+    } else if (node.nodeType === 1 && getComputedStyle(node).display.startsWith('inline')) {
+      rects.push(...node.getClientRects());
+    }
+  });
+  return rects;
+};
+
+// html2canvas 会把换行的行内代码（如 `ping [IP-addr] source loopback 0`）的背景画成盖住整行的色块，遮住这一行的文字。
+// 一行放得下的就不换行（命令本身也不该拆开）；放不下的去掉背景，保住文字。只改离屏容器，不影响页面上的预览
+const tidyInlineCode = (root) => {
+  root.querySelectorAll('code').forEach((code) => {
+    if (code.closest('pre')) return;
+    const block = code.closest('li, p, td, th') || code.parentElement;
+    code.style.whiteSpace = 'nowrap';
+    if (code.getBoundingClientRect().right > block.getBoundingClientRect().right) {
+      code.style.whiteSpace = '';
+      code.style.background = 'transparent';
+    }
+  });
+};
+
+const PAGE_BREAK_VALUES = ['always', 'page', 'left', 'right'];
+
+const refinePageBreaks = async (root, pageCss) => {
+  await waitForImages(root);
+  const rootTop = root.getBoundingClientRect().top;
+  // y 所在页的下一条页边界
+  const boundaryBelow = (y) => rootTop + (Math.floor((y - rootTop) / pageCss) + 1) * pageCss;
+  const pad = (height) => {
+    const div = document.createElement('div');
+    div.style.cssText = `display:block;height:${Math.max(0, height)}px;`;
+    return div;
+  };
+  const countLinesAbove = (textNode, y) => {
+    const range = document.createRange();
+    range.selectNodeContents(textNode);
+    return Array.from(range.getClientRects()).filter((r) => r.bottom <= y).length;
+  };
+
+  // 1. 显式分页
+  Array.from(root.querySelectorAll('*')).forEach((el) => {
+    const style = getComputedStyle(el);
+    if (PAGE_BREAK_VALUES.includes(style.breakAfter || style.pageBreakAfter)) {
+      const { bottom } = el.getBoundingClientRect();
+      el.after(pad(boundaryBelow(bottom) - bottom));
+    } else if (PAGE_BREAK_VALUES.includes(style.breakBefore || style.pageBreakBefore)) {
+      const { top } = el.getBoundingClientRect();
+      el.before(pad(boundaryBelow(top) - top));
+    }
+  });
+
+  // 2 / 3 / 4. 跨页的元素，按文档顺序处理（前面的垫高会改变后面的位置，每次都重新测量）
+  const selectors = 'img, table, pre, p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote';
+  for (let el of Array.from(root.querySelectorAll(selectors))) {
+    for (let guard = 0; guard < 50; guard++) {
+      const rect = el.getBoundingClientRect();
+      const boundary = boundaryBelow(rect.top);
+      if (rect.height <= 0 || rect.bottom <= boundary) break;
+
+      if (el.tagName === 'IMG' || el.tagName === 'TABLE') {
+        if (rect.height <= pageCss) el.before(pad(boundary - rect.top)); // 放得下一页就整体推过去
+        break;
+      }
+
+      if (el.tagName === 'PRE') {
+        // 只拆内容是单个文本节点的代码块（markdown-it 的输出是 <pre><code>文本</code></pre>）
+        const holder = el.querySelector('code') || el;
+        const textNode = holder.firstChild;
+        const splittable = !!textNode && textNode.nodeType === 3 && textNode.length > 0;
+        if (splittable) {
+          const kCut = findLineBelow(textNode, boundary);
+          if (kCut >= textNode.length || lineRectAt(textNode, kCut).top >= boundary) break; // 边界落在行间或内边距上，没切到字
+          // 前半段底部要留出 pre 自己的下内边距、边框和两段之间的外边距
+          const style = getComputedStyle(el);
+          const reserve =
+            parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth) +
+            parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+          const limitY = boundary - reserve;
+          const k = findLineBelow(textNode, limitY);
+          const fitsOnePage = rect.height <= pageCss;
+          if (k > 0 && k < textNode.length && (!fitsOnePage || countLinesAbove(textNode, limitY) >= 2)) {
+            const text = textNode.data;
+            const tail = el.cloneNode(true);
+            (tail.querySelector('code') || tail).textContent = text.slice(k);
+            holder.textContent = text.slice(0, k);
+            const spacer = pad(0);
+            el.after(spacer);
+            spacer.after(tail);
+            spacer.style.height = `${Math.max(0, boundary - tail.getBoundingClientRect().top)}px`;
+            el = tail; // 后半段可能还跨下一页，继续处理
+            continue;
+          }
+        }
+        if (rect.height <= pageCss) el.before(pad(boundary - rect.top)); // 页底放不下两行：整块推到下一页
+        break; // 比一页还长又拆不了，只能切开
+      }
+
+      // 4. 文本块：页边界切过某一行时，整块下挪不到一行的高度（不足半像素的忽略，避免反复微调）
+      const cut = inlineLineRects(el).find((r) => r.top < boundary - 0.5 && r.bottom > boundary + 0.5);
+      if (!cut) break;
+      const anchor = el.tagName === 'TD' || el.tagName === 'TH' ? el.closest('tr') : el;
+      anchor.before(pad(boundary - cut.top));
+    }
+  }
+};
+
 // 内部实现组件，包含所有浏览器API相关逻辑
 const ExportButtonImpl = ({ templatePath, labName, labId, allowTeammate = false }) => {
   const { answers, setAnswer } = useContext(AnswerContext);
@@ -610,53 +815,168 @@ const ExportButtonImpl = ({ templatePath, labName, labId, allowTeammate = false 
     }
   };
 
+  // 在给定清晰度下渲染 PDF：整份放得下就一次渲染，放不下就按整页分段渲染后逐段拼页。
+  // 分页整理必须在 html2canvas 的 onclone 里对着克隆文档做：克隆里的布局和真实 DOM 有几像素的累积偏差
+  // （封面图带 zoom、克隆的 body 边距不同），对着真实 DOM 垫好的高度到克隆里就错位了
+  const renderPdfAtScale = async (element, fileName, scale) => {
+    let pageCss = 0;
+    let cloneHeight = 0; // 克隆里整理分页后的真实高度，以第一次渲染时量到的为准
+    const baseH2C = {
+      scale,
+      useCORS: true,
+      logging: false,
+      windowWidth: 800,
+      scrollY: 0,
+      onclone: async (doc, container) => {
+        // Find the element that has the zoom style（预览弹窗里的那份，不能动 html2pdf 的容器）
+        const el = doc.querySelector('#pdf-preview-root')?.parentElement;
+        if (el && el !== container) {
+          el.style.zoom = '1';
+          el.style.width = '800px';
+          el.style.margin = '0 auto';
+          el.style.boxShadow = 'none';
+        }
+        if (container) {
+          tidyInlineCode(container);
+          await refinePageBreaks(container, pageCss);
+          cloneHeight = Math.ceil(container.getBoundingClientRect().height);
+        }
+      }
+    };
+
+    const makeWorker = async () => {
+      const worker = html2pdf().set({
+        margin: 15, // mm
+        filename: fileName,
+        image: { type: 'jpeg', quality: 0.9 },
+        // 分页由 refinePageBreaks 在克隆里整理，关掉 html2pdf 自带的分页插件
+        pagebreak: { mode: [] },
+        html2canvas: baseH2C,
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      });
+      await worker.thenExternal();
+
+      const ps = worker.prop.pageSize;
+      const canvasW = Math.floor(Math.ceil(ps.inner.width * ps.k / 72 * 96) * scale); // html2canvas 实际使用的画布宽
+      const pagePx = Math.floor(canvasW * ps.inner.ratio); // 每页在画布上的像素高度，与 html2pdf 切片一致
+      pageCss = pagePx / scale;
+      return { worker: worker.from(element), canvasW, pagePx };
+    };
+
+    let worker, canvasW, pagePx;
+    // 当前 worker 的离屏容器是否已建好（每段渲染完 html2pdf 会把它移除）
+    let containerReady = false;
+    const prepareContainer = async () => {
+      await worker.toContainer();
+      containerReady = true;
+    };
+
+    // 先只建容器量一次高度（还没整理分页，略小于真实高度），用来决定整份渲染还是分段
+    ({ worker, canvasW, pagePx } = await makeWorker());
+    await prepareContainer();
+    const approxCss = Math.max(1, Math.ceil(worker.prop.container.getBoundingClientRect().height));
+
+    // 候选方案：0 表示整份一次渲染；其余为每段页数，必须是整页数，且段高落在整数像素上
+    const unit = wholePagesUnit(pageCss);
+    const maxPages = Math.min(MAX_PAGES_PER_CHUNK, Math.floor(MAX_CANVAS_SIDE / pagePx));
+    const plan = [0];
+    for (let p = Math.floor(maxPages / unit) * unit; p >= unit; p = Math.floor(p / 2 / unit) * unit) {
+      plan.push(p);
+    }
+    // 整份渲染时只有估算高度，留 3% 余量给分页整理增加的高度
+    const planHeight = (pages) => (pages === 0 ? Math.floor(approxCss * scale * 1.03) : pages * pagePx);
+    let attempt = plan.findIndex((pages) => canvasUsable(canvasW, planHeight(pages)));
+    if (attempt < 0) {
+      throw new BlankCanvasError(`scale=${scale}: 连 ${unit} 页一段的画布都无法分配`);
+    }
+
+    for (; attempt < plan.length; attempt++) {
+      const pages = plan[attempt];
+      const chunkCss = pages * pageCss;
+      try {
+        // 超链接插件按整份文档的页码定位，分段时会错位；分段模式下直接关掉
+        if (pages > 0) worker = worker.set({ enableLinks: false });
+
+        // 渲染 [y, y + 一段) 这一段并切片入 PDF
+        const renderChunk = async (y, totalCss) => {
+          worker = worker.set({
+            html2canvas: pages > 0 ? { ...baseH2C, y, height: Math.round(Math.min(chunkCss, totalCss - y)) } : baseH2C
+          });
+          if (!containerReady) await prepareContainer();
+          await worker.toCanvas();
+          containerReady = false;
+          if (!canvasAlive(worker.prop.canvas)) {
+            throw new BlankCanvasError(`scale=${scale}: 渲染结果为空白（每段 ${pages || '全部'} 页）`);
+          }
+          // 每段都从第 0 页开始切片，续段要先翻到新页
+          if (y > 0) worker.prop.pdf.addPage();
+          await worker.toPdf();
+        };
+
+        if (pages === 0) {
+          message.loading({ content: '正在生成PDF文件...', key: 'pdf_gen' });
+          await renderChunk(0, approxCss);
+        } else {
+          // 第一段按固定高度渲染，之后用克隆里量到的真实高度切余下的段
+          message.loading({ content: '正在生成PDF文件（第 1 段）...', key: 'pdf_gen' });
+          await renderChunk(0, chunkCss);
+          const nChunks = Math.ceil(cloneHeight / chunkCss);
+          for (let y = chunkCss, k = 2; y < cloneHeight; y += chunkCss, k++) {
+            message.loading({ content: `正在生成PDF文件（第 ${k}/${nChunks} 段）...`, key: 'pdf_gen' });
+            await renderChunk(y, cloneHeight);
+          }
+        }
+        await worker.save(fileName);
+        return;
+
+      } catch (error) {
+        if (!(error instanceof BlankCanvasError)) throw error;
+        console.warn(`[PDF] scale=${scale}、每段 ${pages || '全部'} 页渲染为空白，改用更小的段重试`);
+        // 用干净的 worker 重试
+        document.querySelectorAll('.html2pdf__overlay').forEach((el) => el.remove());
+        ({ worker, canvasW, pagePx } = await makeWorker());
+        containerReady = false;
+      }
+    }
+    throw new BlankCanvasError(`scale=${scale}: 所有分段方案均渲染为空白`);
+  };
+
   // 下载 PDF
   const handleDownloadPDF = async () => {
     if (!contentRef.current) return;
 
     try {
       setIsGeneratingPDF(true);
-      message.loading({ content: '正在生成PDF文件...', key: 'pdf_gen' });
-
-      const element = contentRef.current;
 
       // 生成文件名：学号_姓名_LabX实验报告.pdf
       const pdfFileName = `${studentId}_${userName}_${labName}实验报告.pdf`;
 
-      // HTML2PDF Options
-      const opt = {
-        margin: 15, // mm
-        filename: pdfFileName,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          logging: false,
-          windowWidth: 800,
-          scrollY: 0,
-          onclone: (doc) => {
-            // Find the element that has the zoom style
-            const el = doc.querySelector('#pdf-preview-root').parentElement;
-            if (el) {
-              el.style.zoom = '1';
-              el.style.width = '800px';
-              el.style.margin = '0 auto';
-              el.style.boxShadow = 'none';
-            }
-          }
-        },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-      };
+      // 首选清晰度放不下时逐级降低，仍不行则提示改用 ZIP
+      let rendered = false;
+      for (const scale of PDF_SCALES) {
+        try {
+          await renderPdfAtScale(contentRef.current, pdfFileName, scale);
+          rendered = true;
+          break;
+        } catch (error) {
+          if (!(error instanceof BlankCanvasError)) throw error;
+          console.warn(`[PDF] 清晰度 ${scale} 下无法渲染，降低清晰度重试：`, error.message);
+        }
+      }
+      if (!rendered) {
+        throw new Error('报告过长，当前浏览器无法生成 PDF。请改用「导出 ZIP」，再用 Markdown 编辑器导出 PDF');
+      }
 
-      await html2pdf().set(opt).from(element).save();
       message.success({ content: '下载成功!', key: 'pdf_gen', duration: 2 });
       setPreviewVisible(false);
 
     } catch (error) {
       console.error('PDF Generation Error:', error);
-      message.error({ content: `生成失败: ${error.message}`, key: 'pdf_gen', duration: 3 });
+      message.error({ content: `生成失败: ${error.message}`, key: 'pdf_gen', duration: 5 });
     } finally {
       setIsGeneratingPDF(false);
+      // 中途抛错时 html2pdf 不会移除自己的全屏覆盖层（残留会挡住整个页面的点击），html2canvas 也会留下克隆 iframe
+      document.querySelectorAll('.html2pdf__overlay, iframe.html2canvas-container').forEach((el) => el.remove());
     }
   };
 

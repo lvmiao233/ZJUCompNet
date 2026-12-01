@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Line } from '@antv/g2plot';
+import { Chart } from '@antv/g2';
 import { Button, Col, InputNumber, Row, Slider } from 'antd';
 import {
     CaretRightOutlined,
@@ -111,51 +111,77 @@ const TCPControlSimulation = () => {
         resetSimulation(value); // 重置模拟器以应用新的ssthresh值
     };
 
+    // 图表生命周期：首次运行时创建，主题切换时重建，重置/卸载时销毁
     useEffect(() => {
-        const formattedData = data.flatMap(series => series.data.map(point => ({ ...point, type: series.name })));
-        // console.log(formattedData);
         if (!hasRun) return;
 
-        // Dark mode colors
         const textColor = isDark ? '#e0e0e0' : '#333';
-        const chartTheme = isDark ? 'dark' : 'light';
+        const axisLineColor = isDark ? 'rgba(19, 194, 194, 0.3)' : '#aaa';
+        const gridLineColor = isDark ? 'rgba(19, 194, 194, 0.15)' : '#eee';
 
-        if (chartRef.current) chartRef.current.update({ data: formattedData });
-        else {
-            chartRef.current = new Line('chart-container', {
-                data: formattedData, xField: 'time', yField: 'cwnd', seriesField: 'type',
-                theme: chartTheme,
-                xAxis: {
-                    label: { style: { fontSize: 15, fill: textColor }, },
-                    title: { style: { fill: textColor } },
-                    line: { style: { stroke: isDark ? 'rgba(19, 194, 194, 0.3)' : '#aaa' } },
-                },
-                yAxis: {
-                    label: { style: { fontSize: 15, fill: textColor }, },
-                    title: { style: { fill: textColor } },
-                    grid: { line: { style: { stroke: isDark ? 'rgba(19, 194, 194, 0.15)' : '#eee' } } },
-                },
-                legend: {
-                    itemName: { style: { fontSize: 15, fill: textColor }, },
-                },
-                animation: false, // 关闭动画
-                annotations: formattedData
-                    .filter(point => point.event)
-                    .map(point => ({
-                        type: 'text', position: [point.time, point.cwnd], content: point.event, offsetY: -20,
-                        style: { fill: isDark ? '#ff7875' : 'red', fontSize: 15 }, offsetX: -16,
-                        transform: [{ type: 'overlapDodgeY', step: 10, maxStep: 50 }],
-                    })),
+        const chart = new Chart({
+            container: 'chart-container',
+            autoFit: true,
+            theme: isDark ? 'classicDark' : 'classic',
+        });
+
+        chart
+            .line()
+            .encode('x', 'time')
+            .encode('y', 'cwnd')
+            .encode('color', 'type')
+            // 关闭动画。注意必须设在 mark 上：根节点的 animate 不会被 mark 继承，
+            // 否则每次 changeData 都会播放默认过渡动画，图表随之抽动
+            .animate(false)
+            // y 轴从 0 开始；x 轴适当加密刻度（G2Plot 时代每个整数一个刻度）
+            .scale('y', { domainMin: 0 })
+            .scale('x', { tickCount: 11 })
+            .style('lineWidth', 2)
+            .axis('x', {
+                title: 'time',
+                titleFill: textColor,
+                labelFill: textColor,
+                labelFontSize: 15,
+                line: true,
+                lineStroke: axisLineColor,
+                tickStroke: axisLineColor,
+                grid: false, // 只保留 y 轴的横向网格（classicDark 主题默认两轴都有网格）
+            })
+            .axis('y', {
+                title: 'cwnd',
+                titleFill: textColor,
+                labelFill: textColor,
+                labelFontSize: 15,
+                grid: true,
+                gridStroke: gridLineColor,
+                gridLineDash: [0, 0],
+            })
+            .legend('color', {
+                itemLabelFill: textColor,
+                itemLabelFontSize: 15,
+                layout: [{ justifyContent: 'center' }],
+            })
+            // 事件注记：没有事件的数据点返回空字符串（不可见），有事件的上下错开避免重叠
+            .label({
+                text: (d) => d.event || '',
+                style: { fill: isDark ? '#ff7875' : 'red', fontSize: 15, dx: -16, dy: -20 },
+                transform: [{ type: 'overlapDodgeY', padding: 6 }],
             });
-            chartRef.current.render();
-        }
+
+        chartRef.current = chart;
 
         return () => {
-            if (chartRef.current) {
-                chartRef.current.destroy();
-                chartRef.current = null;
-            }
+            chart.destroy();
+            chartRef.current = null;
         };
+    }, [hasRun, isDark]);
+
+    // 数据更新：只换数据，不重建图表（模拟每 650ms 推进一次）
+    // isDark 也要在依赖里：切换主题会重建图表，新图表需要重新推一次数据
+    useEffect(() => {
+        if (!hasRun || !chartRef.current) return;
+        const formattedData = data.flatMap(series => series.data.map(point => ({ ...point, type: series.name })));
+        chartRef.current.changeData(formattedData).catch(console.error);
     }, [data, hasRun, isDark]);
 
     return (<div>

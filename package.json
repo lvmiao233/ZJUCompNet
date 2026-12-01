@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.1.0",
-    "@antv/g2plot": "^2.4.32",
+    "@antv/g2": "^5.4.9",
     "@docusaurus/core": "^3.10.2",
     "@docusaurus/faster": "^3.10.2",
     "@docusaurus/plugin-client-redirects": "^3.10.2",

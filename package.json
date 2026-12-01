@@ -20,10 +20,10 @@
   "dependencies": {
     "@ant-design/icons": "^6.1.0",
     "@antv/g2plot": "^2.4.32",
-    "@docusaurus/core": "^3.9.2",
-    "@docusaurus/faster": "^3.9.2",
-    "@docusaurus/plugin-client-redirects": "^3.9.2",
-    "@docusaurus/preset-classic": "^3.9.2",
+    "@docusaurus/core": "^3.10.2",
+    "@docusaurus/faster": "^3.10.2",
+    "@docusaurus/plugin-client-redirects": "^3.10.2",
+    "@docusaurus/preset-classic": "^3.10.2",
     "@mdx-js/react": "^3.0.0",
     "antd": "^6.1.4",
     "antd-style": "^3.6.1",
@@ -42,20 +42,9 @@
     "zju-24-comp-net": "file:"
   },
   "devDependencies": {
-    "@docusaurus/module-type-aliases": "^3.9.2",
-    "@docusaurus/types": "^3.9.2",
+    "@docusaurus/module-type-aliases": "^3.10.2",
+    "@docusaurus/types": "^3.10.2",
     "baseline-browser-mapping": "^2.9.11"
-  },
-  "optionalDependencies": {
-    "@rspack/binding-darwin-arm64": "1.1.4",
-    "@rspack/binding-darwin-x64": "1.1.4",
-    "@rspack/binding-linux-arm64-gnu": "1.1.4",
-    "@rspack/binding-linux-arm64-musl": "1.1.4",
-    "@rspack/binding-linux-x64-gnu": "1.1.4",
-    "@rspack/binding-linux-x64-musl": "1.1.4",
-    "@rspack/binding-win32-arm64-msvc": "1.1.4",
-    "@rspack/binding-win32-ia32-msvc": "1.1.4",
-    "@rspack/binding-win32-x64-msvc": "1.1.4"
   },
   "browserslist": {
     "production": [
@@ -70,6 +59,6 @@
     ]
   },
   "engines": {
-    "node": ">=18.0"
+    "node": ">=22"
   }
 }

@@ -37,7 +37,7 @@ import GridContainer from '@site/src/components/GridContainer';
 
 ## 2 实验数据记录和处理
 
-:::important 提示
+:::important[提示]
 以下实验记录均需结合屏幕截图，进行文字标注和描述，图片应大小合适、关键部分清晰可见，可直接在图片上进行标注，也可以单独用文本进行描述
 
 记录输入的命令时，直接粘贴文字即可（保留命令前面的提示符，如R1#）
@@ -532,7 +532,7 @@ AD是一个0到255之间的整数，它并不衡量路径的优劣（如带宽�
 
 1.  在R1上开启OSPF事件调试：`debug ip ospf events`以实时显示OSPF协议的交互过程
 2.  重新激活之前被关闭的R1-R3链路接口（在R1或R3上重新`no shutdown`该接口）
-    :::tip 提示
+    :::tip[提示]
     OSPF协议中，当路由器收到来自邻居的hello数据包时，它必须在自己的hello数据包中列出发送方路由器ID，以向该邻居进行确认
 
     Init状态表示路由器已收到来自其邻居的hello数据包，但接收路由器ID未包含在hello数据包中，因此，要想看到Init状态，需要R3在未收到R1 hello数据包时发送自己的hello数据包（此时不含R1路由器ID），并被R1接收

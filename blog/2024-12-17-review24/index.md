@@ -16,7 +16,7 @@ import { Row, Col } from 'antd';
 
 :::
 
-<!-- truncate -->
+{/* truncate */}
 
 ## 1 共同点
 

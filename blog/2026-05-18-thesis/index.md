@@ -14,7 +14,7 @@ import LinkCard from "@site/src/components/LinkCard";
 
 :::
 
-<!-- truncate -->
+{/* truncate */}
 
 ## 关键点检查
 

@@ -41,7 +41,7 @@ import GridContainer from "@site/src/components/GridContainer";
 
 ## 四、操作方法与实验步骤
 
-:::important 温馨提示
+:::important[温馨提示]
 为了避免捕获到大量无关数据包，影响实验观察，建议关闭所有无关软件。实验之前可以提前了解下第六部分有哪些问题
 :::
 
@@ -58,7 +58,7 @@ import GridContainer from "@site/src/components/GridContainer";
 
 ## 五、 实验数据记录和处理
 
-:::important 温馨提示
+:::important[温馨提示]
 
 以下实验记录均需结合屏幕截图，进行文字标注和描述，图片应大小合适、关键部分清晰可见，可直接在图片上进行标注，也**可以单独用文本进行描述**
 :::
@@ -116,7 +116,7 @@ import GridContainer from "@site/src/components/GridContainer";
    截图：
 
 
-:::important 温馨提示
+:::important[温馨提示]
 请在下面的每次捕获任务完成后，保存Wireshark抓包记录（.pcap格式），随报告一起提交
 
 每一个任务一个单独文件（如dns.pcap、ping.pcap、tracert.pcap），请捕获尽可能短的时间，以免文件大小超过系统限制
@@ -137,7 +137,7 @@ import GridContainer from "@site/src/components/GridContainer";
   ![DNS数据包抓取截图](img/1.2.jpg)
 
 
-:::warning 注意
+:::warning[注意]
 为了加速访问，已获取到的 IP-Mac 对应关系会存储在 ARP 表缓存中，在下一次访问时就不必再次发送 ARP 请求
 
 如果你无法捕获到 ARP 包，可能是 ARP 表缓存的原因，请在命令行中使用 `netsh interface IP delete arpcache` 清除 ARP缓存后再次尝试捕获
@@ -192,14 +192,14 @@ import GridContainer from "@site/src/components/GridContainer";
 
 
 
-:::important 温馨提示
+:::important[温馨提示]
 
 请在下面的捕获任务完成后，保存Wireshark抓包记录（.pcap格式），随报告一起提交。文件名http.pcap。
 :::
 
 ### Part 3
 
-:::warning 注意
+:::warning[注意]
 
 HTTPS会对数据进行加密，无法观察到TCP流的情况，因此完成以下任务时**必须选择使用HTTP协议的网站**，如：
 

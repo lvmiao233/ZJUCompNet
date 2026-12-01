@@ -23,7 +23,7 @@ import LinkCard from '@site/src/components/LinkCard';
 
 ## 1 抓包基本流程
 
-:::warning 启动前注意事项
+:::warning[启动前注意事项]
 建议在启动Wireshark前关闭VPN，避免对数据包抓取产生干扰
 
 建议尽可能多地关闭当前使用网络的应用程序，或直接运行在虚拟环境中，以免无关数据包影响分析
@@ -87,7 +87,7 @@ Wireshark的过滤器使用LibPcap编写，如需了解完整内容，请参阅�
 <LinkCard title="pcap-filter(7) man page" url="https://www.tcpdump.org/manpages/pcap-filter.7.html" style={{marginBottom: 20}}>This man page documents libpcap version 1.11.0-PRE-GIT</LinkCard>
 <br/>
 
-:::important 提示
+:::important[提示]
 []表示可出现0/1次，|表示可选择任一，纯大写字母表示过滤内容
 
 例：`ether [src|dst] host MAC`

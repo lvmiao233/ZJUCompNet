@@ -268,6 +268,10 @@ const StepRecordCardImpl = ({ questionId, title, children, uploadOptions = [{ id
       img.set({
         left: 0,
         top: 0,
+        // fabric 7 起对象默认原点为 center/center（v6 为 left/top），必须显式声明
+        // 否则图片中心会被放到画布原点，只显示右下四分之一
+        originX: 'left',
+        originY: 'top',
         selectable: false,
         evented: false
       });
@@ -294,7 +298,8 @@ const StepRecordCardImpl = ({ questionId, title, children, uploadOptions = [{ id
         canvas.discardActiveObject();
 
         isDown = true;
-        const pointer = canvas.getPointer(o.e);
+        // fabric 7 移除了已废弃的 getPointer()，改用 getScenePoint()（v6 起可用）
+        const pointer = canvas.getScenePoint(o.e);
         origX = pointer.x;
         origY = pointer.y;
 
@@ -303,6 +308,8 @@ const StepRecordCardImpl = ({ questionId, title, children, uploadOptions = [{ id
           shape = new Line([origX, origY, origX, origY], {
             stroke: strokeColorRef.current,
             strokeWidth: 2,
+            originX: 'left',
+            originY: 'top',
             selectable: false, // 绘图时不可选择
             evented: false,    // 绘图时不响应事件
           });
@@ -332,7 +339,8 @@ const StepRecordCardImpl = ({ questionId, title, children, uploadOptions = [{ id
       canvas.on('mouse:move', (o) => {
         if (!isDown || !currentShape) return;
 
-        const pointer = canvas.getPointer(o.e);
+        // fabric 7 移除了已废弃的 getPointer()，改用 getScenePoint()（v6 起可用）
+        const pointer = canvas.getScenePoint(o.e);
 
         if (currentShape.type === 'line') {
           // 约束直线为水平或垂直方向
@@ -422,6 +430,8 @@ const StepRecordCardImpl = ({ questionId, title, children, uploadOptions = [{ id
       bgImg.set({
         left: 0,
         top: 0,
+        originX: 'left',
+        originY: 'top',
         selectable: false,
         evented: false
       });
@@ -444,6 +454,8 @@ const StepRecordCardImpl = ({ questionId, title, children, uploadOptions = [{ id
           ], {
             stroke: obj.stroke,
             strokeWidth: Math.max(2, obj.strokeWidth * scaleFactor),
+            originX: 'left',
+            originY: 'top',
             selectable: true,
             evented: true,
           });
@@ -453,6 +465,8 @@ const StepRecordCardImpl = ({ questionId, title, children, uploadOptions = [{ id
             top: obj.top * scaleFactor,
             width: obj.width * scaleFactor,
             height: obj.height * scaleFactor,
+            originX: 'left',
+            originY: 'top',
             stroke: obj.stroke,
             strokeWidth: Math.max(2, obj.strokeWidth * scaleFactor),
             fill: obj.fill,

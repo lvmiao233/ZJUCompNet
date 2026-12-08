@@ -385,3 +385,239 @@ h3 {
 [data-theme='dark'] .theme-admonition-caution [class*="admonitionHeading"] {
   color: #fbbf24;
 }
+
+/* ========================================
+   Doc Sidebar
+   ======================================== */
+
+:root {
+  --sb-line: rgba(15, 23, 42, 0.08);
+  --sb-hover: rgba(15, 23, 42, 0.04);
+  --sb-active-bg: rgba(0, 109, 117, 0.07);
+  --sb-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+[data-theme='dark'] {
+  --sb-line: rgba(255, 255, 255, 0.08);
+  --sb-hover: rgba(255, 255, 255, 0.04);
+  --sb-active-bg: rgba(37, 194, 160, 0.1);
+}
+
+/* 容器：更淡的分隔线 */
+html .theme-doc-sidebar-container {
+  border-right-color: var(--sb-line);
+}
+
+.theme-doc-sidebar-container nav.menu {
+  padding: 1rem 0.5rem 2rem 0.75rem;
+  font-weight: 500;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.theme-doc-sidebar-container nav.menu:hover {
+  scrollbar-color: var(--sb-line) transparent;
+}
+
+/* 条目基础 */
+.theme-doc-sidebar-menu .menu__list-item:not(:first-child) {
+  margin-top: 2px;
+}
+
+.theme-doc-sidebar-menu .menu__link {
+  line-height: 1.45;
+  padding: 0.375rem 0.625rem;
+  border-radius: 6px;
+  text-wrap: pretty;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.theme-doc-sidebar-menu .menu__link:hover {
+  background: var(--sb-hover);
+}
+
+/* 分类行：去掉整行色块，交给 link 自己处理 */
+.theme-doc-sidebar-menu .menu__list-item-collapsible,
+.theme-doc-sidebar-menu .menu__list-item-collapsible:hover,
+.theme-doc-sidebar-menu .menu__list-item-collapsible--active {
+  background: none;
+  border-radius: 6px;
+}
+
+.theme-doc-sidebar-menu .menu__list-item-collapsible:hover {
+  background: var(--sb-hover);
+}
+
+.theme-doc-sidebar-menu .menu__caret,
+.theme-doc-sidebar-menu .menu__caret:hover {
+  background: none;
+  padding: 0 0.625rem;
+}
+
+/* 折叠箭头：细线 chevron */
+.theme-doc-sidebar-menu .menu__link--sublist-caret::after,
+.theme-doc-sidebar-menu .menu__caret::before {
+  content: '';
+  width: 10px;
+  min-width: 10px;
+  height: 10px;
+  margin-left: 0.5rem;
+  background: currentColor;
+  filter: none;
+  -webkit-mask: var(--sb-chevron) center / contain no-repeat;
+  mask: var(--sb-chevron) center / contain no-repeat;
+  opacity: 0.35;
+  transform: rotate(90deg);
+  transition: transform 160ms ease, opacity 120ms ease;
+}
+
+.theme-doc-sidebar-menu .menu__list-item--collapsed .menu__link--sublist-caret::after,
+.theme-doc-sidebar-menu .menu__list-item--collapsed .menu__caret::before {
+  transform: rotate(0deg);
+}
+
+.theme-doc-sidebar-menu .menu__list-item-collapsible:hover .menu__link--sublist-caret::after,
+.theme-doc-sidebar-menu .menu__list-item-collapsible:hover .menu__caret::before {
+  opacity: 0.75;
+}
+
+/* 嵌套：导引线 */
+.theme-doc-sidebar-menu .menu__list .menu__list {
+  margin: 2px 0 6px 0.875rem;
+  padding-left: 0;
+  border-left: 1px solid var(--sb-line);
+}
+
+.theme-doc-sidebar-menu .menu__list .menu__list .menu__link {
+  position: relative;
+  padding-left: 0.875rem;
+  border-radius: 0 6px 6px 0;
+}
+
+/* 选中态：主色文字 + 淡底；嵌套项再加压在导引线上的竖条 */
+.theme-doc-sidebar-menu .menu__link--active:not(.menu__link--sublist),
+.theme-doc-sidebar-menu .menu__list .menu__list .menu__link--active:not(.menu__link--sublist) {
+  color: var(--ifm-color-primary);
+  background: var(--sb-active-bg);
+}
+
+.theme-doc-sidebar-menu .menu__list .menu__list .menu__link--active:not(.menu__link--sublist)::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--ifm-color-primary);
+}
+
+/* 当前所在分类：主色文字 + 小圆点 */
+.theme-doc-sidebar-menu .menu__link--sublist.menu__link--active {
+  position: relative;
+  color: var(--ifm-color-primary) !important;
+}
+
+.theme-doc-sidebar-menu .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link--sublist.menu__link--active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: var(--ifm-color-primary);
+}
+
+/* 收起 / 展开按钮 */
+:root:root {
+  --doc-sidebar-hidden-width: 0px;
+}
+
+@media (min-width: 997px) {
+  /* 收起按钮：去掉描边按钮外观 */
+  .theme-doc-sidebar-container button[class*='collapseSidebarButton'] {
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-end;
+    height: 40px;
+    padding: 0 1.25rem !important;
+    border: none !important;
+    border-top: 1px solid var(--sb-line) !important;
+    border-radius: 0 !important;
+    background: var(--ifm-background-color) !important;
+    color: var(--ifm-color-emphasis-600) !important;
+    transition: color 120ms ease;
+  }
+
+  .theme-doc-sidebar-container button[class*='collapseSidebarButton']:hover,
+  .theme-doc-sidebar-container button[class*='collapseSidebarButton']:focus-visible {
+    color: var(--ifm-color-primary) !important;
+  }
+
+  /* 复用原图标元素，用细边框画箭头 */
+  .theme-doc-sidebar-container [class*='collapseSidebarButton'] svg,
+  .theme-doc-sidebar-container [class*='expandButton'] svg {
+    display: block;
+    width: 7px;
+    height: 7px;
+    margin: 0;
+    border-style: solid;
+    border-color: currentColor;
+    border-width: 0 0 1.5px 1.5px;
+    border-radius: 0 0 0 1px;
+  }
+
+  .theme-doc-sidebar-container [class*='collapseSidebarButton'] svg > *,
+  .theme-doc-sidebar-container [class*='expandButton'] svg > * {
+    display: none;
+  }
+
+  .theme-doc-sidebar-container [class*='collapseSidebarButton'] svg {
+    transform: rotate(45deg);
+  }
+
+  .theme-doc-sidebar-container [class*='expandButton'] svg {
+    transform: translateX(-2px) rotate(-135deg);
+  }
+
+  /* 收起后：窄条消失，左缘伸出半圆把手 */
+  .theme-doc-sidebar-container[class*='docSidebarContainerHidden'] {
+    border-right: none;
+    clip-path: none;
+    cursor: default;
+    z-index: 10;
+  }
+
+  .theme-doc-sidebar-container div[class*='expandButton'] {
+    top: 50%;
+    left: 0;
+    right: auto;
+    width: 20px;
+    height: 44px;
+    margin-top: -22px;
+    border-radius: 0 22px 22px 0;
+    background: var(--ifm-background-surface-color);
+    color: var(--ifm-color-emphasis-600);
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.06),
+      0 4px 14px rgba(15, 23, 42, 0.08),
+      inset 0 0 0 1px var(--sb-line);
+    cursor: pointer;
+    transition: width 160ms ease, color 120ms ease, box-shadow 160ms ease;
+  }
+
+  .theme-doc-sidebar-container div[class*='expandButton']:hover,
+  .theme-doc-sidebar-container div[class*='expandButton']:focus-visible {
+    width: 26px;
+    background: var(--ifm-background-surface-color);
+    color: var(--ifm-color-primary);
+  }
+
+  [data-theme='dark'] .theme-doc-sidebar-container div[class*='expandButton'] {
+    box-shadow:
+      0 4px 14px rgba(0, 0, 0, 0.4),
+      inset 0 0 0 1px var(--sb-line);
+  }
+}
